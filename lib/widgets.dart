@@ -189,7 +189,7 @@ class _RangePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       final px = (x(v) - tp.width / 2).clamp(0.0, math.max(0.0, s.width - tp.width));
-      tp.paint(c, Offset(px, y + 9));
+      tp.paint(c, Offset(px.toDouble(), y + 9));
     }
 
     if (m.lo != null) label(m.lo!);
