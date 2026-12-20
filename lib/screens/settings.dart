@@ -1,0 +1,251 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../ai.dart';
+import '../main.dart';
+import '../platform/saver.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final gKey = TextEditingController(text: store.geminiKey);
+  late final cKey = TextEditingController(text: store.claudeKey);
+  late final gModel = TextEditingController(text: store.geminiModel);
+  late final cModel = TextEditingController(text: store.claudeModel);
+  bool showG = false, showC = false;
+  String? testMsg;
+  bool testing = false;
+
+  @override
+  void dispose() {
+    for (final c in [gKey, cKey, gModel, cModel]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _persist() async {
+    store.geminiKey = gKey.text.trim();
+    store.claudeKey = cKey.text.trim();
+    store.geminiModel = gModel.text.trim().isEmpty ? kDefaultGeminiModel : gModel.text.trim();
+    store.claudeModel = cModel.text.trim().isEmpty ? kDefaultClaudeModel : cModel.text.trim();
+    await store.saveSettings();
+  }
+
+  Future<void> test() async {
+    await _persist();
+    setState(() {
+      testing = true;
+      testMsg = null;
+    });
+    try {
+      final r = await store.ai.chat([ChatMsg('user', 'Reply with the single word OK.')]);
+      testMsg = '${store.aiConfig.label} works: "${r.trim().split('\n').first}"';
+    } catch (e) {
+      testMsg = e.toString();
+    }
+    if (mounted) setState(() => testing = false);
+  }
+
+  void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> exportBackup() async {
+    final d = DateTime.now();
+    final name = 'medfolio-backup-${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.json';
+    try {
+      final ok = await saveTextFile(name, store.exportJson());
+      if (ok) _snack('Backup saved: $name');
+    } catch (e) {
+      _snack('Could not save the backup: $e');
+    }
+  }
+
+  Future<void> importBackup() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    final f = r?.files.firstOrNull;
+    if (f?.bytes == null) return;
+    try {
+      final n = await store.importJson(utf8.decode(f!.bytes!));
+      _snack(n == 0 ? 'No new reports in that backup.' : 'Imported $n report${n == 1 ? '' : 's'}.');
+    } catch (e) {
+      _snack('Could not import: $e');
+    }
+  }
+
+  Future<void> wipe() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete all data on this device?'),
+        content: const Text(
+            'Every report, AI explanation and chat on this device will be deleted. Your API keys stay. Export a backup first if you want to keep anything.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete everything')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await store.wipe();
+      _snack('All reports deleted from this device.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.bw;
+    Widget section(String t, List<Widget> kids) => Padding(
+          padding: const EdgeInsets.only(bottom: 28),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t, style: context.tt.titleLarge),
+            const SizedBox(height: 12),
+            ...kids,
+          ]),
+        );
+    return PopScope(
+      onPopInvokedWithResult: (_, __) => _persist(),
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: ListView(children: [
+          Wrap1240(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                section('AI provider', [
+                  SegmentedButton<Provider>(
+                    segments: const [
+                      ButtonSegment(value: Provider.gemini, label: Text('Gemini'), icon: Icon(Icons.auto_awesome)),
+                      ButtonSegment(value: Provider.claude, label: Text('Claude'), icon: Icon(Icons.psychology_alt)),
+                    ],
+                    selected: {store.provider},
+                    onSelectionChanged: (s) async {
+                      store.provider = s.first;
+                      await _persist();
+                      setState(() => testMsg = null);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    store.provider == Provider.gemini
+                        ? 'Gemini has a free tier with rate limits. Get a key at aistudio.google.com → Get API key.'
+                        : 'Claude is paid per use (roughly a few cents to read a long report, less per explanation). Get a key at console.anthropic.com → API keys.',
+                    style: TextStyle(color: b.mute),
+                  ),
+                  const SizedBox(height: 16),
+                  if (store.provider == Provider.gemini) ...[
+                    TextField(
+                      controller: gKey,
+                      obscureText: !showG,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onChanged: (_) => _persist(),
+                      decoration: InputDecoration(
+                        labelText: 'Gemini API key',
+                        suffixIcon: IconButton(
+                          tooltip: showG ? 'Hide key' : 'Show key',
+                          onPressed: () => setState(() => showG = !showG),
+                          icon: Icon(showG ? Icons.visibility_off : Icons.visibility),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: gModel,
+                      onChanged: (_) => _persist(),
+                      decoration: const InputDecoration(labelText: 'Gemini model', helperText: 'Default: $kDefaultGeminiModel'),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: cKey,
+                      obscureText: !showC,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onChanged: (_) => _persist(),
+                      decoration: InputDecoration(
+                        labelText: 'Claude API key',
+                        suffixIcon: IconButton(
+                          tooltip: showC ? 'Hide key' : 'Show key',
+                          onPressed: () => setState(() => showC = !showC),
+                          icon: Icon(showC ? Icons.visibility_off : Icons.visibility),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: cModel,
+                      onChanged: (_) => _persist(),
+                      decoration: const InputDecoration(labelText: 'Claude model', helperText: 'Default: $kDefaultClaudeModel'),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  if (testing)
+                    Spinner('Checking ${store.aiConfig.label}…')
+                  else
+                    OutlinedButton.icon(onPressed: test, icon: const Icon(Icons.bolt), label: const Text('Test connection')),
+                  if (testMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Text(testMsg!,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, color: testMsg!.contains('works') ? b.ok : b.bad)),
+                  ],
+                  const SizedBox(height: 10),
+                  Text('Keys are stored only on this device and sent only to the provider you pick.',
+                      style: TextStyle(color: b.mute, fontSize: 13)),
+                ]),
+                section('Your data', [
+                  Text(
+                    '${store.reports.length} report${store.reports.length == 1 ? '' : 's'} stored on this device. '
+                    'Export a backup to keep a copy or to move your reports between your phone and the web app.',
+                    style: TextStyle(color: b.mute),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    FilledButton.icon(
+                        onPressed: store.reports.isEmpty ? null : exportBackup,
+                        icon: const Icon(Icons.download),
+                        label: const Text('Export backup')),
+                    OutlinedButton.icon(onPressed: importBackup, icon: const Icon(Icons.upload), label: const Text('Import backup')),
+                    OutlinedButton.icon(
+                        onPressed: store.reports.isEmpty ? null : wipe,
+                        icon: Icon(Icons.delete_forever, color: b.bad),
+                        label: const Text('Delete all data')),
+                  ]),
+                ]),
+                section('Appearance', [
+                  SegmentedButton<ThemeMode>(
+                    segments: const [
+                      ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                      ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                      ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                    ],
+                    selected: {store.themeMode},
+                    onSelectionChanged: (s) async {
+                      store.themeMode = s.first;
+                      await store.saveSettings();
+                      setState(() {});
+                    },
+                  ),
+                ]),
+                section('About', [
+                  Text(
+                    'medfolio 1.0 — tracks your lab reports and explains them with AI. '
+                    'It is for understanding your results, not for diagnosis. Always confirm with your doctor before changing medicines, supplements or treatment.',
+                    style: TextStyle(color: b.mute, height: 1.5),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}

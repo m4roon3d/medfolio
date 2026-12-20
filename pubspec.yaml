@@ -1,0 +1,41 @@
+name: medfolio
+description: medfolio — keep blood tests, scans and medical reports in one place, with AI explanations of what changed and how to improve.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  google_fonts: ^6.2.1
+  file_picker: ^8.1.2
+  image_picker: ^1.1.2
+  web: ^1.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/brand/app-icon-1024.png"
+  adaptive_icon_background: "#00a86b"
+  adaptive_icon_foreground: "assets/brand/app-icon-foreground.png"
+  min_sdk_android: 21
+  web:
+    generate: true
+    image_path: "assets/brand/app-icon-1024.png"
+    background_color: "#00a86b"
+    theme_color: "#00a86b"
