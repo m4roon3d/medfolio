@@ -69,11 +69,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> importBackup() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
-    final f = r?.files.firstOrNull;
-    if (f?.bytes == null) return;
+    final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
+    if (f == null) return;
     try {
-      final n = await store.importJson(utf8.decode(f!.bytes!));
+      final n = await store.importJson(utf8.decode(await f.readAsBytes()));
       _snack(n == 0 ? 'No new reports in that backup.' : 'Imported $n report${n == 1 ? '' : 's'}.');
     } catch (e) {
       _snack('Could not import: $e');

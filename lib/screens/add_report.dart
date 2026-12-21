@@ -47,18 +47,17 @@ class _AddReportScreenState extends State<AddReportScreen> {
   }
 
   Future<void> pickFile() async {
-    final r = await FilePicker.platform.pickFiles(
+    final f = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
-      withData: true,
     );
-    final f = r?.files.firstOrNull;
-    if (f == null || f.bytes == null) return;
-    if (f.bytes!.length > 18 * 1024 * 1024) {
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.length > 18 * 1024 * 1024) {
       setState(() => error = 'That file is over 18 MB. Try a smaller PDF or a photo of each page.');
       return;
     }
-    await extract(files: [AiFile(f.bytes!, _mime(f.name))]);
+    await extract(files: [AiFile(bytes, _mime(f.name))]);
   }
 
   Future<void> takePhoto() async {
