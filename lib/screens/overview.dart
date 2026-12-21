@@ -86,7 +86,7 @@ class _Hero extends StatelessWidget {
               Nav.go(3);
             }
           },
-          child: Text(l == null ? 'Add your first report' : 'Get AI health brief'),
+          child: Text(l == null ? 'Add your first record' : 'Get AI health brief'),
         ),
         OutlinedButton(
           style: OutlinedButton.styleFrom(foregroundColor: ink, side: BorderSide(color: ink, width: 2)),

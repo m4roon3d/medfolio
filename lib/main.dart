@@ -109,7 +109,10 @@ class Shell extends StatelessWidget {
                     ? FilledButton.icon(
                         onPressed: () => openAdd(context), icon: const Icon(Icons.add), label: const Text('Add record'))
                     : IconButton.filled(
-                        tooltip: 'Add record', onPressed: () => openAdd(context), icon: const Icon(Icons.add)),
+                        tooltip: 'Add record',
+                        style: IconButton.styleFrom(backgroundColor: context.cs.onSurface),
+                        onPressed: () => openAdd(context),
+                        icon: Icon(Icons.add, color: context.cs.surface)),
               ),
             ],
           ),
