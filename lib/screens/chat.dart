@@ -60,7 +60,9 @@ class _ChatScreenState extends State<ChatScreen> {
     } else {
       final payload = [
         ChatMsg('user',
-            '$kRules\nAnswer conversationally and concisely, with short bullet lists where useful.\n\nTheir records:\n${store.context()}\n\nQuestion: ${msgs.first.text}'),
+            '$kRules\nAnswer conversationally and concisely, with short bullet lists where useful.'
+            '${store.active.relation == 'Me' ? '' : ' The user is asking about the records of their ${store.active.relation.toLowerCase()}, ${store.active.name}; "my" and "I" in their questions may refer to that person.'}'
+            '\n\nTheir records:\n${store.context()}\n\nQuestion: ${msgs.first.text}'),
         ...msgs.skip(1),
       ];
       try {
@@ -79,7 +81,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final b = context.bw;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ask about your results'),
+        title: Text(store.active.relation == 'Me' ? 'Ask about your results' : 'Ask about ${store.active.name}\'s results'),
         actions: [
           if (store.chat.isNotEmpty)
             IconButton(

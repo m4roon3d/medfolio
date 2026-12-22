@@ -73,8 +73,91 @@ class LabResult {
 }
 
 /// One uploaded record: a lab test (numeric results) or a scan / other report (findings text).
+/// Record categories. The AI picks one on upload; the person can change it.
+const kRecordCats = [
+  'Blood tests',
+  'Urine & stool',
+  'Imaging',
+  'Heart',
+  'Pathology & biopsy',
+  'Endoscopy',
+  'Lung & sleep',
+  'Eye & ENT',
+  'Genetic',
+  'Doctor notes',
+  'Other',
+];
+
+const kRecordCatHints = {
+  'Blood tests': 'blood tests: CBC, lipids, sugar, thyroid, liver, kidney, vitamins, hormones',
+  'Urine & stool': 'urine and stool tests',
+  'Imaging': 'X-ray, CT, MRI, ultrasound, Doppler, mammogram, DEXA, PET scans',
+  'Heart': 'ECG, 2D echo, TMT/stress test, Holter, angiography reports',
+  'Pathology & biopsy': 'biopsy, histopathology, cytology, Pap smear, FNAC',
+  'Endoscopy': 'endoscopy, colonoscopy, bronchoscopy',
+  'Lung & sleep': 'pulmonary function test, spirometry, sleep study',
+  'Eye & ENT': 'eye tests, audiometry, hearing and ENT reports',
+  'Genetic': 'genetic or genomic tests',
+  'Doctor notes': 'prescriptions, consultation notes, discharge summaries',
+  'Other': 'anything else',
+};
+
+/// Best-guess category for records saved before categories existed.
+String guessCategory(String kind, String modality, String title) {
+  final s = ' ${'$modality $title'.toLowerCase()} ';
+  bool word(String pattern) => RegExp(r'\b(' + pattern + r')\b').hasMatch(s);
+  if (word('discharge|prescription|consultation|summary')) return 'Doctor notes';
+  if (word('ecg|ekg|echo|2d echo|tmt|holter|stress test|angiography|angiogram')) return 'Heart';
+  if (word('biopsy|histopathology|pathology|cytology|pap|fnac')) return 'Pathology & biopsy';
+  if (word('endoscopy|colonoscopy|bronchoscopy')) return 'Endoscopy';
+  if (word('pft|spirometry|pulmonary function|sleep study|polysomnography')) return 'Lung & sleep';
+  if (word('x-ray|xray|ct|mri|ultrasound|usg|sonography|doppler|mammogram|mammography|dexa|pet|scan')) return 'Imaging';
+  if (word('urine|stool')) return 'Urine & stool';
+  if (word('audiometry|eye|vision|ent')) return 'Eye & ENT';
+  if (kind == 'lab') return 'Blood tests';
+  return 'Other';
+}
+
+class Person {
+  final String id;
+  String name;
+  String relation; // Me, Spouse, Parent, Child, Sibling, Other
+  String sex; // male, female, other, ''
+  int? birthYear;
+
+  Person({required this.id, required this.name, this.relation = 'Other', this.sex = '', this.birthYear});
+
+  static const relations = ['Me', 'Spouse', 'Parent', 'Child', 'Sibling', 'Grandparent', 'Other'];
+
+  factory Person.fromJson(Map<String, dynamic> j) => Person(
+        id: j['id']?.toString() ?? 'me',
+        name: j['name']?.toString() ?? 'Me',
+        relation: j['relation']?.toString() ?? 'Other',
+        sex: j['sex']?.toString() ?? '',
+        birthYear: (j['birthYear'] as num?)?.toInt(),
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'relation': relation, 'sex': sex, if (birthYear != null) 'birthYear': birthYear};
+
+  int? get age => birthYear == null ? null : DateTime.now().year - birthYear!;
+  String get initial => name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+
+  /// Short description for AI context, e.g. "Asha (mother), female, about 62".
+  String describe() {
+    final bits = <String>[
+      if (relation != 'Me' && relation != 'Other') '$name (${relation.toLowerCase()})' else name,
+      if (sex.isNotEmpty) sex,
+      if (age != null) 'about $age years old',
+    ];
+    return bits.join(', ');
+  }
+}
+
 class Report {
   final String id;
+  String personId;
+  String category;
   String date; // YYYY-MM-DD
   String lab; // lab, hospital or clinic
   String patient;
@@ -97,6 +180,8 @@ class Report {
     required this.patient,
     required this.results,
     required this.added,
+    this.personId = 'me',
+    this.category = '',
     this.kind = 'lab',
     this.title = '',
     this.modality = '',
@@ -106,7 +191,9 @@ class Report {
     this.summary = '',
     this.flags = const [],
     this.followUp = const [],
-  });
+  }) {
+    if (category.isEmpty) category = guessCategory(kind, modality, title);
+  }
 
   static List<String> _strs(dynamic v) =>
       v is List ? v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() : <String>[];
@@ -129,6 +216,10 @@ class Report {
       modality: j['modality']?.toString() ?? '',
       bodyPart: j['bodyPart']?.toString() ?? '',
       results: results,
+      personId: j['personId']?.toString() ?? 'me',
+      category: kRecordCats.contains(j['category'])
+          ? j['category'].toString()
+          : guessCategory(kind, j['modality']?.toString() ?? '', j['title']?.toString() ?? ''),
       findings: _strs(j['findings']),
       impression: j['impression']?.toString() ?? '',
       summary: j['summary']?.toString() ?? '',
@@ -144,6 +235,8 @@ class Report {
         'lab': lab,
         'patient': patient,
         'kind': kind,
+        'personId': personId,
+        'category': category,
         if (title.isNotEmpty) 'title': title,
         if (modality.isNotEmpty) 'modality': modality,
         if (bodyPart.isNotEmpty) 'bodyPart': bodyPart,

@@ -8,6 +8,7 @@ import '../main.dart';
 import '../platform/saver.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'people.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -118,6 +119,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                section('People', [
+                  Text('Keep records for yourself and your family. Each person gets their own markers, insights and chat; '
+                      'switch between them from the top bar.',
+                      style: TextStyle(color: b.mute)),
+                  const SizedBox(height: 8),
+                  const PeopleSection(),
+                ]),
                 section('AI provider', [
                   SegmentedButton<Provider>(
                     segments: const [
@@ -201,19 +209,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 section('Your data', [
                   Text(
-                    '${store.reports.length} report${store.reports.length == 1 ? '' : 's'} stored on this device. '
+                    '${store.allReports.length} record${store.allReports.length == 1 ? '' : 's'} for ${store.people.length} '
+                    '${store.people.length == 1 ? 'person' : 'people'} stored on this device. '
                     'Export a backup to keep a copy or to move your reports between your phone and the web app.',
                     style: TextStyle(color: b.mute),
                   ),
                   const SizedBox(height: 12),
                   Wrap(spacing: 10, runSpacing: 10, children: [
                     FilledButton.icon(
-                        onPressed: store.reports.isEmpty ? null : exportBackup,
+                        onPressed: store.allReports.isEmpty ? null : exportBackup,
                         icon: const Icon(Icons.download),
                         label: const Text('Export backup')),
                     OutlinedButton.icon(onPressed: importBackup, icon: const Icon(Icons.upload), label: const Text('Import backup')),
                     OutlinedButton.icon(
-                        onPressed: store.reports.isEmpty ? null : wipe,
+                        onPressed: store.allReports.isEmpty ? null : wipe,
                         icon: Icon(Icons.delete_forever, color: b.bad),
                         label: const Text('Delete all data')),
                   ]),
@@ -235,7 +244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 section('About', [
                   Text(
-                    'medfolio 1.0 — tracks your lab reports and explains them with AI. '
+                    'medfolio 1.1 — keeps lab reports, scans and other medical records for you and your family, explained with AI. '
                     'It is for understanding your results, not for diagnosis. Always confirm with your doctor before changing medicines, supplements or treatment.',
                     style: TextStyle(color: b.mute, height: 1.5),
                   ),

@@ -6,6 +6,7 @@ import 'screens/chat.dart';
 import 'screens/insights.dart';
 import 'screens/markers.dart';
 import 'screens/overview.dart';
+import 'screens/people.dart';
 import 'screens/reports.dart';
 import 'screens/settings.dart';
 import 'store.dart';
@@ -68,7 +69,8 @@ class Shell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 1100;
+    final w = MediaQuery.sizeOf(context).width;
+    final wide = w >= 1100, phone = w < 600;
     return ListenableBuilder(
       listenable: Listenable.merge([store, Nav.tab]),
       builder: (context, _) {
@@ -86,14 +88,21 @@ class Shell extends StatelessWidget {
             title: Row(children: [
               Icon(Icons.monitor_heart, color: b.bad, size: 28),
               const SizedBox(width: 8),
-              const Text('medfolio'),
+              if (!phone && !(wide && w < 1400)) ...[const Text('medfolio'), const SizedBox(width: 16)],
+              PersonSwitcher(compact: phone || (wide && w < 1400)),
               if (wide) ...[
                 const SizedBox(width: 20),
-                _TopTabs(current: i, flagged: nFlag, reports: nRep),
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: _TopTabs(current: i, flagged: nFlag, reports: nRep),
+                  ),
+                ),
               ],
             ]),
             actions: [
-              IconButton(
+              if (!phone)
+                IconButton(
                 tooltip: 'Ask AI',
                 onPressed: () => openChat(context),
                 icon: const Icon(Icons.auto_awesome),

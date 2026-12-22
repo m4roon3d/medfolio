@@ -34,6 +34,42 @@ class Pill extends StatelessWidget {
       );
 }
 
+IconData categoryIcon(String c) => switch (c) {
+      'Blood tests' => Icons.bloodtype_outlined,
+      'Urine & stool' => Icons.science_outlined,
+      'Imaging' => Icons.settings_overscan,
+      'Heart' => Icons.favorite_border,
+      'Pathology & biopsy' => Icons.biotech_outlined,
+      'Endoscopy' => Icons.videocam_outlined,
+      'Lung & sleep' => Icons.air,
+      'Eye & ENT' => Icons.visibility_outlined,
+      'Genetic' => Icons.hub_outlined,
+      'Doctor notes' => Icons.description_outlined,
+      _ => Icons.folder_outlined,
+    };
+
+/// Small outlined pill with the record's category and its icon.
+class CategoryPill extends StatelessWidget {
+  final String category;
+  const CategoryPill(this.category, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final b = context.bw;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 3, 10, 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: b.line, width: 1.5),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(categoryIcon(category), size: 14, color: b.mute),
+        const SizedBox(width: 4),
+        Text(category, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: b.mute)),
+      ]),
+    );
+  }
+}
+
 class StatusChip extends StatelessWidget {
   final Status st;
   const StatusChip(this.st, {super.key});

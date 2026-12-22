@@ -5,6 +5,8 @@ import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'people.dart';
+import 'record_edit.dart';
 
 IconData modalityIcon(String m) {
   final s = m.toLowerCase();
@@ -49,9 +51,12 @@ class ScanCard extends StatelessWidget {
               maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.4)),
         ],
         const SizedBox(height: 10),
-        r.flags.isEmpty
-            ? Pill('Nothing flagged', bg: b.field.withValues(alpha: .2), fg: b.ok)
-            : Pill('${r.flags.length} finding${r.flags.length == 1 ? '' : 's'} to discuss', bg: b.pink, fg: b.bad),
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          CategoryPill(r.category),
+          r.flags.isEmpty
+              ? Pill('Nothing flagged', bg: b.field.withValues(alpha: .2), fg: b.ok)
+              : Pill('${r.flags.length} finding${r.flags.length == 1 ? '' : 's'} to discuss', bg: b.pink, fg: b.bad),
+        ]),
       ]),
     );
   }
@@ -70,7 +75,7 @@ class _ScanDetailState extends State<ScanDetail> {
   bool busy = false;
   String? error;
 
-  Report? get r => store.reports.where((x) => x.id == widget.id).firstOrNull;
+  Report? get r => store.allReports.where((x) => x.id == widget.id).firstOrNull;
 
   Future<void> explain() async {
     final rep = r;
@@ -81,7 +86,7 @@ class _ScanDetailState extends State<ScanDetail> {
     });
     try {
       final res = await store.ai.json(
-        '$kRules\n\nThe person\'s records (lab results and other reports):\n${store.context()}\n\n'
+        '$kRules\n\nThe person\'s records (lab results and other reports):\n${store.context(rep.personId)}\n\n'
         'Focus report: ${rep.displayTitle} on ${rep.date}${rep.lab.isNotEmpty ? ' at ${rep.lab}' : ''}.\n'
         'Findings: ${rep.findings.join('; ')}\nImpression: ${rep.impression}\n'
         '${rep.results.isNotEmpty ? 'Measurements: ${rep.results.map((x) => '${x.name} ${x.display} ${x.unit} (ref ${rangeText(x.lo, x.hi)})').join(', ')}\n' : ''}'
@@ -118,8 +123,14 @@ class _ScanDetailState extends State<ScanDetail> {
             child,
           ]),
         );
+    final who = store.personById(rep.personId);
     return Scaffold(
       appBar: AppBar(title: Text(rep.displayTitle), actions: [
+        IconButton(
+          tooltip: 'Edit record',
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: () => editRecord(context, rep).then((_) => mounted ? setState(() {}) : null),
+        ),
         IconButton(
           tooltip: 'Delete record',
           icon: const Icon(Icons.delete_outline),
@@ -149,7 +160,14 @@ class _ScanDetailState extends State<ScanDetail> {
             constraints: const BoxConstraints(maxWidth: 820),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (who != null && store.people.length > 1)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    PersonAvatar(who, size: 22),
+                    const SizedBox(width: 6),
+                    Text(who.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
                 Text(fmtDate(rep.date), style: const TextStyle(fontWeight: FontWeight.w700)),
+                CategoryPill(rep.category),
                 if (rep.modality.isNotEmpty) Pill(rep.modality, bg: b.panel, fg: context.cs.onSurface),
                 if (rep.bodyPart.isNotEmpty) Pill(rep.bodyPart, bg: b.panel, fg: context.cs.onSurface),
                 if (rep.lab.isNotEmpty) Text(rep.lab, style: TextStyle(color: b.mute)),
@@ -195,6 +213,10 @@ class _ScanDetailState extends State<ScanDetail> {
                   ]),
                 ),
               if (rep.followUp.isNotEmpty) block('Follow-up mentioned', Bullets('', rep.followUp)),
+              if (store.comparableBefore(rep).isNotEmpty) ...[
+                const SizedBox(height: 22),
+                CompareCard(rep),
+              ],
               const SizedBox(height: 22),
               BCard(
                 color: b.panel,
@@ -280,6 +302,194 @@ class _ScanInsight extends StatelessWidget {
       busy
           ? const Spinner('Regenerating…')
           : OutlinedButton.icon(onPressed: onRegen, icon: const Icon(Icons.refresh, size: 18), label: const Text('Regenerate')),
+    ]);
+  }
+}
+
+String _recordText(Report r) {
+  final b = StringBuffer('${r.displayTitle} on ${r.date}');
+  if (r.lab.isNotEmpty) b.write(' at ${r.lab}');
+  b.writeln('.');
+  if (r.modality.isNotEmpty || r.bodyPart.isNotEmpty) b.writeln('Type: ${r.modality} ${r.bodyPart}'.trim());
+  if (r.findings.isNotEmpty) b.writeln('Findings: ${r.findings.join('; ')}');
+  if (r.impression.isNotEmpty) b.writeln('Impression: ${r.impression}');
+  if (r.results.isNotEmpty) {
+    b.writeln('Measurements: ${r.results.map((x) => '${x.name} ${x.display} ${x.unit} (ref ${rangeText(x.lo, x.hi)})').join(', ')}');
+  }
+  return b.toString();
+}
+
+/// Compares a scan or other report with an earlier one of the same person.
+class CompareCard extends StatefulWidget {
+  final Report r;
+  const CompareCard(this.r, {super.key});
+  @override
+  State<CompareCard> createState() => _CompareCardState();
+}
+
+class _CompareCardState extends State<CompareCard> {
+  String? prevId;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final list = store.comparableBefore(widget.r);
+    // Pre-select the earlier report when it is clearly the same kind of study.
+    final same = list.where((o) => store.isSameStudy(widget.r, o)).toList();
+    prevId = (same.isNotEmpty ? same.first : list.first).id;
+  }
+
+  Future<void> compare(Report prev) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final r = widget.r;
+    try {
+      final res = await store.ai.json(
+        '$kRules\n\nPerson: ${store.personById(r.personId)?.describe() ?? 'adult'}.\n\n'
+        'EARLIER REPORT\n${_recordText(prev)}\nLATEST REPORT\n${_recordText(r)}\n'
+        'Compare the latest report with the earlier one. Only describe changes the two reports actually show; '
+        'if they examine different things, say so plainly. Return JSON only: '
+        '{"overall":"better|worse|stable|mixed|different","summary":"2-4 sentences in plain words on what changed between the two dates",'
+        '"changes":[{"what":"finding or measurement","before":"as in the earlier report, short","now":"as in the latest report, short",'
+        '"direction":"better|worse|same|new|resolved","note":"one short plain sentence"}],'
+        '"meaning":["2-4 points on what the changes may mean, as possibilities"],'
+        '"doctor":["2-4 questions to ask the doctor about the change"]}',
+        maxTokens: 5000,
+      );
+      await store.putInsight(store.compareInsightId(r, prev), res);
+    } catch (e) {
+      error = e.toString();
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.bw;
+    final r = widget.r;
+    final list = store.comparableBefore(r);
+    if (list.isEmpty) return const SizedBox.shrink();
+    final prev = list.firstWhere((o) => o.id == prevId, orElse: () => list.first);
+    final ins = store.insights[store.compareInsightId(r, prev)];
+    final same = store.isSameStudy(r, prev);
+    return BCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.compare_arrows, color: b.bad),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Compare over time', style: context.tt.titleMedium)),
+        ]),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          key: ValueKey('cmp-${r.id}-${list.length}'),
+          initialValue: prev.id,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Earlier report'),
+          items: [
+            for (final o in list)
+              DropdownMenuItem(
+                value: o.id,
+                child: Text('${o.displayTitle} · ${fmtDate(o.date)}', overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (v) => setState(() {
+            prevId = v;
+            error = null;
+          }),
+        ),
+        if (!same) ...[
+          const SizedBox(height: 8),
+          Text('This looks like a different kind of test, so the comparison may be limited.',
+              style: TextStyle(color: b.mute, fontSize: 13)),
+        ],
+        const SizedBox(height: 12),
+        if (ins != null) ...[
+          _Comparison(ins, prev: prev, now: r),
+          const SizedBox(height: 10),
+        ],
+        if (busy)
+          Spinner('${store.aiConfig.label} is comparing the two reports…')
+        else
+          ins == null
+              ? FilledButton.icon(
+                  onPressed: () => compare(prev),
+                  icon: const Icon(Icons.auto_awesome, size: 18),
+                  label: Text('Compare with ${fmtDate(prev.date)}'))
+              : OutlinedButton.icon(
+                  onPressed: () => compare(prev), icon: const Icon(Icons.refresh, size: 18), label: const Text('Compare again')),
+        if (error != null) ...[const SizedBox(height: 10), ErrorText(error!)],
+      ]),
+    );
+  }
+}
+
+class _Comparison extends StatelessWidget {
+  final Map<String, dynamic> c;
+  final Report prev, now;
+  const _Comparison(this.c, {required this.prev, required this.now});
+  @override
+  Widget build(BuildContext context) {
+    final b = context.bw;
+    final overall = c['overall']?.toString() ?? '';
+    final label = {
+      'better': 'Improved',
+      'worse': 'Worse',
+      'stable': 'Stable',
+      'mixed': 'Mixed changes',
+      'different': 'Different tests',
+    }[overall];
+    final changes = (c['changes'] is List ? c['changes'] as List : const []).whereType<Map>().toList();
+    (IconData, Color) dir(String d) => switch (d) {
+          'better' || 'resolved' => (Icons.check_circle_outline, b.ok),
+          'worse' => (Icons.warning_amber_rounded, b.bad),
+          'new' => (Icons.add_circle_outline, b.bad),
+          _ => (Icons.drag_handle, b.mute),
+        };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (label != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: overall == 'better' || overall == 'stable'
+              ? Pill(label, bg: b.field.withValues(alpha: .2), fg: b.ok)
+              : overall == 'worse'
+                  ? Pill(label, bg: b.pink, fg: b.bad)
+                  : Pill(label, bg: b.soft, fg: b.mute),
+        ),
+      Text(c['summary']?.toString() ?? '', style: const TextStyle(fontSize: 16, height: 1.5)),
+      if (changes.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Text('${shortDate(prev.date)} → ${shortDate(now.date)}', style: context.tt.titleSmall),
+        const SizedBox(height: 4),
+        for (final x in changes)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2, right: 10),
+                child: Icon(dir(x['direction']?.toString() ?? '').$1, size: 20, color: dir(x['direction']?.toString() ?? '').$2),
+              ),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(x['what']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  if ((x['before'] ?? '').toString().isNotEmpty || (x['now'] ?? '').toString().isNotEmpty)
+                    Text('${x['before'] ?? '—'}  →  ${x['now'] ?? '—'}', style: TextStyle(color: b.mute, fontSize: 14)),
+                  if ((x['note'] ?? '').toString().isNotEmpty)
+                    Text(x['note'].toString(), style: const TextStyle(fontSize: 14, height: 1.4)),
+                ]),
+              ),
+            ]),
+          ),
+      ],
+      Bullets('What it may mean', strList(c['meaning'])),
+      Bullets('Ask your doctor', strList(c['doctor'])),
+      const SizedBox(height: 8),
+      Text('Comparison by ${store.aiConfig.label} · not a diagnosis.', style: TextStyle(color: b.mute, fontSize: 13)),
     ]);
   }
 }

@@ -8,6 +8,7 @@ import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'people.dart';
 
 class AddReportScreen extends StatefulWidget {
   const AddReportScreen({super.key});
@@ -28,6 +29,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
   String kind = 'lab', modality = '', bodyPart = '', impression = '', summary = '';
   List<String> findings = [], flags = [], followUp = [];
   bool saving = false;
+  String category = '', personId = '', patientName = '';
+  bool personMatched = false;
 
   @override
   void dispose() {
@@ -79,6 +82,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
         '{"kind":"lab if it is mainly numeric blood/urine test results, scan for imaging/ECG/echo/cardiac tests, other for anything else",'
         '"date":"YYYY-MM-DD date of the test or sample collection",'
         '"lab":"lab, hospital or clinic name, short","patient":"age and sex if shown, e.g. 35-year-old female",'
+        '"patientName":"the patient\'s name exactly as printed, or empty",'
+        '"category":"the best fit of: ${kRecordCats.map((c) => '$c (${kRecordCatHints[c]})').join('; ')}",'
         '"title":"short name of the test, e.g. Ultrasound abdomen, Chest X-ray, 2D Echo, Lipid profile",'
         '"modality":"for scan/other: Ultrasound, X-ray, CT, MRI, ECG, Echo, TMT, Mammogram, DEXA, Endoscopy, Pathology, Discharge summary or Other",'
         '"bodyPart":"body area examined, if any",'
@@ -113,11 +118,19 @@ class _AddReportScreenState extends State<AddReportScreen> {
         throw AiException('Nothing readable found. Try a clearer photo or paste the text.');
       }
       final d = r['date']?.toString() ?? '';
+      final t = r['title']?.toString() ?? '', mod = r['modality']?.toString() ?? '';
+      final c = r['category']?.toString() ?? '';
+      final pn = r['patientName']?.toString().trim() ?? '';
+      final match = store.findPerson(pn);
       setState(() {
+        category = kRecordCats.contains(c) ? c : guessCategory(k, mod, t);
+        patientName = pn;
+        personMatched = match != null;
+        personId = (match ?? store.active).id;
         parsed = true;
         kind = k;
-        titleC.text = r['title']?.toString() ?? '';
-        modality = r['modality']?.toString() ?? '';
+        titleC.text = t;
+        modality = mod;
         bodyPart = r['bodyPart']?.toString() ?? '';
         impression = imp;
         summary = sum;
@@ -175,15 +188,19 @@ class _AddReportScreenState extends State<AddReportScreen> {
       summary: summary,
       flags: flags,
       followUp: followUp,
+      personId: personId,
+      category: category,
     ));
+    final who = store.personById(personId);
+    if (personId != store.active.id) await store.setActive(personId);
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     Nav.go(kind == 'lab' ? 0 : 4);
     messenger.showSnackBar(SnackBar(
         content: Text(kind == 'lab'
-            ? 'Saved ${results!.length} results from ${fmtDate(date.text)}'
-            : 'Saved ${titleC.text.trim().isEmpty ? 'report' : titleC.text.trim()} from ${fmtDate(date.text)}')));
+            ? 'Saved ${results!.length} results from ${fmtDate(date.text)} for ${who?.name ?? 'you'}'
+            : 'Saved ${titleC.text.trim().isEmpty ? 'report' : titleC.text.trim()} from ${fmtDate(date.text)} for ${who?.name ?? 'you'}')));
   }
 
   @override
@@ -273,7 +290,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return [
       Text('${res.length} results found', style: context.tt.headlineSmall),
       const SizedBox(height: 4),
-      Text('Check the date, then save. Remove anything that looks wrong.', style: TextStyle(color: b.mute)),
+      Text('Check who it is for and the date, then save. Remove anything that looks wrong.', style: TextStyle(color: b.mute)),
+      const SizedBox(height: 16),
+      _whoAndWhat(context),
       const SizedBox(height: 16),
       Wrap(spacing: 12, runSpacing: 12, children: [
         SizedBox(
@@ -324,6 +343,84 @@ class _AddReportScreenState extends State<AddReportScreen> {
     ];
   }
 
+  /// Person and category, both filled in automatically and changeable.
+  Widget _whoAndWhat(BuildContext context) {
+    final b = context.bw;
+    final unknownName = patientName.isNotEmpty && !personMatched;
+    return BCard(
+      color: b.panel,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          SizedBox(
+            width: 260,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('who-$personId-${store.people.length}'),
+              initialValue: personId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'For'),
+              items: [
+                for (final p in store.people)
+                  DropdownMenuItem(
+                    value: p.id,
+                    child: Row(children: [
+                      PersonAvatar(p, size: 22),
+                      const SizedBox(width: 8),
+                      Flexible(child: Text('${p.name} · ${p.relation}', overflow: TextOverflow.ellipsis)),
+                    ]),
+                  ),
+              ],
+              onChanged: (v) => setState(() => personId = v ?? personId),
+            ),
+          ),
+          SizedBox(
+            width: 260,
+            child: DropdownButtonFormField<String>(
+              initialValue: category,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Category', helperText: 'Picked by AI, change if needed'),
+              items: [
+                for (final c in kRecordCats)
+                  DropdownMenuItem(
+                      value: c,
+                      child: Row(children: [
+                        Icon(categoryIcon(c), size: 18),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text(c, overflow: TextOverflow.ellipsis)),
+                      ])),
+              ],
+              onChanged: (v) => setState(() => category = v ?? category),
+            ),
+          ),
+        ]),
+        if (patientName.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+              personMatched
+                  ? 'Name on report: $patientName — matched to ${store.personById(personId)?.name ?? ''}.'
+                  : 'Name on report: $patientName — no one with that name yet.',
+              style: TextStyle(fontSize: 13, color: b.mute)),
+          if (unknownName)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: TextButton.icon(
+                onPressed: () async {
+                  final np = await editPerson(context, null, patientName);
+                  if (np != null) {
+                    setState(() {
+                      personId = np.id;
+                      personMatched = true;
+                    });
+                  }
+                },
+                icon: const Icon(Icons.person_add_alt),
+                label: Text('Add $patientName as a new person'),
+              ),
+            ),
+        ],
+      ]),
+    );
+  }
+
   List<Widget> _reviewScan(BuildContext context) {
     final b = context.bw;
     Widget sec(String t, Widget c) => Padding(
@@ -337,7 +434,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return [
       Text(kind == 'scan' ? 'Scan report read' : 'Report read', style: context.tt.headlineSmall),
       const SizedBox(height: 4),
-      Text('Check the name and date, then save.', style: TextStyle(color: b.mute)),
+      Text('Check who it is for, the name and the date, then save.', style: TextStyle(color: b.mute)),
+      const SizedBox(height: 16),
+      _whoAndWhat(context),
       const SizedBox(height: 16),
       Wrap(spacing: 12, runSpacing: 12, children: [
         SizedBox(width: 320, child: TextField(controller: titleC, decoration: const InputDecoration(labelText: 'Name'))),

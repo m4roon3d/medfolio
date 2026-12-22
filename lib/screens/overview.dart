@@ -45,7 +45,7 @@ class _Hero extends StatelessWidget {
       const SizedBox(height: 12),
       Text(
         l == null
-            ? 'Your medical records, in one place'
+            ? (store.active.relation == 'Me' ? 'Your medical records, in one place' : '${store.active.name}\'s medical records, in one place')
             : (headline?.isNotEmpty == true ? headline! : '${flag.length} of ${cur.length} markers outside range'),
         style: context.tt.headlineLarge?.copyWith(color: ink, fontSize: 40),
       ),
