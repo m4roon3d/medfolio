@@ -18,7 +18,7 @@ if man.exists():
     m = json.loads(man.read_text())
     m.update({"name": "medfolio", "short_name": "medfolio",
               "description": "Track your blood reports with AI explanations.",
-              "background_color": "#00a86b", "theme_color": "#00a86b"})
+              "background_color": "#04140d", "theme_color": "#04140d"})
     man.write_text(json.dumps(m, indent=2))
 
 # ---- android: release signing from android/key.properties when present ----

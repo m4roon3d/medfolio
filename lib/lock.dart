@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
+import 'brand.dart';
 import 'main.dart';
 import 'theme.dart';
 
@@ -99,7 +100,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.lock_outline, size: 56, color: b.bad),
+              const MedfolioLogo(size: 72),
               const SizedBox(height: 16),
               Text('medfolio is locked', style: context.tt.headlineSmall),
               const SizedBox(height: 8),

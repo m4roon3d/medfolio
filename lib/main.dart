@@ -9,6 +9,7 @@ import 'screens/overview.dart';
 import 'screens/people.dart';
 import 'screens/reports.dart';
 import 'screens/settings.dart';
+import 'brand.dart';
 import 'lock.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -87,8 +88,8 @@ class Shell extends StatelessWidget {
             toolbarHeight: 64,
             titleSpacing: 20,
             title: Row(children: [
-              Icon(Icons.monitor_heart, color: b.bad, size: 28),
-              const SizedBox(width: 8),
+              const MedfolioLogo(size: 30),
+              const SizedBox(width: 10),
               if (!phone && !(wide && w < 1400)) ...[const Text('medfolio'), const SizedBox(width: 16)],
               PersonSwitcher(compact: phone || (wide && w < 1400)),
               if (wide) ...[
