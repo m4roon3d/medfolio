@@ -4,6 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../ai.dart';
+import '../backup_crypto.dart';
+import '../lock.dart';
 import '../main.dart';
 import '../platform/saver.dart';
 import '../theme.dart';
@@ -58,22 +60,114 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
+  bool working = false;
+
+  /// Asks for a passphrase. With [confirm], asks twice and offers an unprotected export.
+  /// Returns the passphrase, '' for no passphrase, or null when cancelled.
+  Future<String?> _askPassphrase({required bool confirm}) async {
+    final a = TextEditingController(), b2 = TextEditingController();
+    var hide = true;
+    String? err;
+    return showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: Text(confirm ? 'Protect the backup' : 'Enter the backup passphrase'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                confirm
+                    ? 'The file holds your health records. A passphrase keeps them unreadable if the file is shared or lost. '
+                        'medfolio can\'t recover a forgotten passphrase.'
+                    : 'This backup is protected. Enter the passphrase used when it was saved.',
+                style: TextStyle(color: context.bw.mute),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: a,
+                obscureText: hide,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Passphrase',
+                  suffixIcon: IconButton(
+                    tooltip: hide ? 'Show passphrase' : 'Hide passphrase',
+                    onPressed: () => set(() => hide = !hide),
+                    icon: Icon(hide ? Icons.visibility : Icons.visibility_off),
+                  ),
+                ),
+              ),
+              if (confirm) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: b2,
+                  obscureText: hide,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: 'Repeat passphrase'),
+                ),
+              ],
+              if (err != null) ...[const SizedBox(height: 10), ErrorText(err!)],
+            ]),
+          ),
+          actions: [
+            if (confirm) TextButton(onPressed: () => Navigator.pop(c, ''), child: const Text('Save without one')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (confirm && a.text.length < 8) return set(() => err = 'Use at least 8 characters.');
+                if (confirm && a.text != b2.text) return set(() => err = 'The two passphrases don\'t match.');
+                if (a.text.isEmpty) return;
+                Navigator.pop(c, a.text);
+              },
+              child: Text(confirm ? 'Protect and save' : 'Open'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> exportBackup() async {
+    final pass = await _askPassphrase(confirm: true);
+    if (pass == null) return;
     final d = DateTime.now();
-    final name = 'medfolio-backup-${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.json';
+    final name = 'medfolio-backup-${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}'
+        '${pass.isEmpty ? '' : '-protected'}.json';
+    setState(() => working = true);
     try {
-      final ok = await saveTextFile(name, store.exportJson());
-      if (ok) _snack('Backup saved: $name');
+      final text = pass.isEmpty ? store.exportJson() : await encryptBackup(store.exportJson(), pass);
+      final ok = await saveTextFile(name, text);
+      if (ok) _snack(pass.isEmpty ? 'Backup saved without a passphrase: $name' : 'Protected backup saved: $name');
     } catch (e) {
       _snack('Could not save the backup: $e');
     }
+    if (mounted) setState(() => working = false);
   }
 
   Future<void> importBackup() async {
     final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
     if (f == null) return;
     try {
-      final n = await store.importJson(utf8.decode(await f.readAsBytes()));
+      var text = utf8.decode(await f.readAsBytes());
+      if (isEncryptedBackup(text)) {
+        while (true) {
+          final pass = await _askPassphrase(confirm: false);
+          if (pass == null || pass.isEmpty) return;
+          setState(() => working = true);
+          try {
+            text = await decryptBackup(text, pass);
+            break;
+          } on WrongPassphrase catch (e) {
+            _snack(e.toString());
+          } finally {
+            if (mounted) setState(() => working = false);
+          }
+        }
+      }
+      final n = await store.importJson(text);
       _snack(n == 0 ? 'No new reports in that backup.' : 'Imported $n report${n == 1 ? '' : 's'}.');
     } catch (e) {
       _snack('Could not import: $e');
@@ -211,22 +305,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     '${store.allReports.length} record${store.allReports.length == 1 ? '' : 's'} for ${store.people.length} '
                     '${store.people.length == 1 ? 'person' : 'people'} stored on this device. '
-                    'Export a backup to keep a copy or to move your reports between your phone and the web app.',
+                    'Export a backup to keep a copy or to move your reports between your phone and the web app. '
+                    'Backups include your AI chats and can be protected with a passphrase.',
                     style: TextStyle(color: b.mute),
                   ),
                   const SizedBox(height: 12),
+                  if (working) ...[const Spinner('Working on the backup…'), const SizedBox(height: 12)],
                   Wrap(spacing: 10, runSpacing: 10, children: [
                     FilledButton.icon(
-                        onPressed: store.allReports.isEmpty ? null : exportBackup,
+                        onPressed: store.allReports.isEmpty || working ? null : exportBackup,
                         icon: const Icon(Icons.download),
                         label: const Text('Export backup')),
-                    OutlinedButton.icon(onPressed: importBackup, icon: const Icon(Icons.upload), label: const Text('Import backup')),
+                    OutlinedButton.icon(onPressed: working ? null : importBackup, icon: const Icon(Icons.upload), label: const Text('Import backup')),
                     OutlinedButton.icon(
                         onPressed: store.allReports.isEmpty ? null : wipe,
                         icon: Icon(Icons.delete_forever, color: b.bad),
                         label: const Text('Delete all data')),
                   ]),
                 ]),
+                if (lockSupported)
+                  section('App lock', [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Lock medfolio'),
+                      subtitle: const Text(
+                          'Ask for your fingerprint, face or phone PIN when the app opens, and again after a minute away.'),
+                      value: store.lockOn,
+                      onChanged: (v) async {
+                        if (v && !await lockAvailable()) {
+                          _snack('Set up a screen lock on this phone first, then turn this on.');
+                          return;
+                        }
+                        // Confirm it's the owner before changing the lock either way.
+                        if (!await confirmOwner(v ? 'Turn on app lock for medfolio' : 'Turn off app lock for medfolio')) return;
+                        store.lockOn = v;
+                        await store.saveSettings();
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ]),
                 section('Appearance', [
                   SegmentedButton<ThemeMode>(
                     segments: const [
@@ -244,7 +361,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 section('About', [
                   Text(
-                    'medfolio 1.1 — keeps lab reports, scans and other medical records for you and your family, explained with AI. '
+                    'medfolio 1.2 — keeps lab reports, scans and other medical records for you and your family, explained with AI. '
                     'It is for understanding your results, not for diagnosis. Always confirm with your doctor before changing medicines, supplements or treatment.',
                     style: TextStyle(color: b.mute, height: 1.5),
                   ),

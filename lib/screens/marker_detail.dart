@@ -96,9 +96,29 @@ class _MarkerDetailState extends State<MarkerDetail> {
                             fontWeight: FontWeight.w800,
                             color: statusOf(p.v, mk.lo, mk.hi).isOut ? b.bad : null)),
                     Text(fmtDate(p.date), style: TextStyle(color: b.mute, fontSize: 13)),
+                    if (p.orig.isNotEmpty)
+                      Text(p.approx ? 'Report: ${p.orig}, placed by its range' : 'Report: ${p.orig}',
+                          style: TextStyle(color: b.mute, fontSize: 12)),
                   ]),
                 ),
             ]),
+            if (mk.pts.any((p) => p.orig.isNotEmpty)) ...[
+              const SizedBox(height: 10),
+              Text(
+                  'Some results were reported in other units. They are shown here in ${mk.unit}'
+                  '${mk.pts.any((p) => p.approx) ? '; values marked ≈ are placed by their own lab\'s range' : ''}.',
+                  style: TextStyle(color: b.mute, fontSize: 13)),
+            ],
+            if (mk.other.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text('Not on this trend', style: context.tt.titleMedium),
+              const SizedBox(height: 4),
+              Text('These results use units that can\'t be compared with ${mk.unit}.',
+                  style: TextStyle(color: b.mute, fontSize: 13)),
+              const SizedBox(height: 6),
+              for (final o in mk.other)
+                Text('${fmtDate(o.date)}: ${o.display} ${o.unit} (range ${o.range})', style: const TextStyle(fontSize: 15)),
+            ],
             const SizedBox(height: 20),
             BCard(
               color: b.panel,

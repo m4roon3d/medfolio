@@ -1,3 +1,5 @@
+import 'units.dart';
+
 // Data model: reports, results and the per-marker view built across reports.
 
 const kCats = [
@@ -350,10 +352,31 @@ String markerKey(String name) =>
 class Point {
   final int ri;
   final String date;
+
+  /// Value in the marker's unit (converted when the lab used another unit).
   final double v;
   final String t;
-  Point(this.ri, this.date, this.v, this.t);
-  String get display => t.isNotEmpty ? t : fmtNum(v);
+
+  /// What the report itself said, when it differs from [v]: e.g. "5.6 mmol/L".
+  final String orig;
+
+  /// True when the value was placed by its own reference range because the units can't be converted.
+  final bool approx;
+  Point(this.ri, this.date, this.v, this.t, {this.orig = '', this.approx = false});
+  String get display {
+    if (orig.isEmpty) return t.isNotEmpty ? t : fmtNum(v);
+    final sign = RegExp(r'^\s*([<>]=?|≤|≥)').firstMatch(t)?.group(1) ?? '';
+    return '${approx ? '≈' : ''}$sign${fmtNum(v)}';
+  }
+}
+
+/// A result that could not be put on the marker's scale (unknown units and no usable range).
+class OtherPoint {
+  final String date;
+  final String display;
+  final String unit;
+  final String range;
+  OtherPoint(this.date, this.display, this.unit, this.range);
 }
 
 class Marker {
@@ -364,6 +387,9 @@ class Marker {
   double? lo;
   double? hi;
   final List<Point> pts = [];
+
+  /// Results in units that can't be compared with the rest; shown apart, left out of trends.
+  final List<OtherPoint> other = [];
   Point? cur;
   Point? prev;
   Status st = Status.na;
@@ -378,22 +404,52 @@ class Marker {
 }
 
 /// Builds one marker per test name across all reports (oldest first).
+/// The marker takes the unit and range of its latest result; older results in other units
+/// are converted, or placed by their own range when no conversion is known.
 List<Marker> buildMarkers(List<Report> reports) {
-  final map = <String, Marker>{};
+  final groups = <String, List<(int, Report, LabResult)>>{};
   for (var ri = 0; ri < reports.length; ri++) {
     final r = reports[ri];
     for (final x in r.results) {
-      final k = markerKey(x.name);
-      final m = map.putIfAbsent(k, () => Marker(k, x.name, x.cat, x.unit));
-      if (x.lo != null || x.hi != null) {
+      groups.putIfAbsent(markerKey(x.name), () => []).add((ri, r, x));
+    }
+  }
+  final map = <String, Marker>{};
+  groups.forEach((k, rows) {
+    final first = rows.first.$3;
+    final m = Marker(k, first.name, first.cat, first.unit);
+    // Reference unit and range: the latest result that has them.
+    for (final (_, _, x) in rows) {
+      if (x.unit.isNotEmpty) m.unit = x.unit;
+      m.cat = x.cat;
+    }
+    for (final (_, _, x) in rows) {
+      if ((x.lo != null || x.hi != null) && (x.unit.isEmpty || normUnit(x.unit) == normUnit(m.unit))) {
         m.lo = x.lo;
         m.hi = x.hi;
       }
-      if (x.unit.isNotEmpty) m.unit = x.unit;
-      m.cat = x.cat;
-      m.pts.add(Point(ri, r.date, x.value, x.text));
     }
-  }
+    for (final (ri, r, x) in rows) {
+      final same = x.unit.isEmpty || m.unit.isEmpty || normUnit(x.unit) == normUnit(m.unit);
+      if (same) {
+        m.pts.add(Point(ri, r.date, x.value, x.text));
+        continue;
+      }
+      final orig = '${x.display} ${x.unit}';
+      final c = convertUnit(x.name, x.value, x.unit, m.unit);
+      if (c != null) {
+        m.pts.add(Point(ri, r.date, c, x.text, orig: orig));
+        continue;
+      }
+      final s = rescaleByRange(x.value, x.lo, x.hi, m.lo, m.hi);
+      if (s != null) {
+        m.pts.add(Point(ri, r.date, s, x.text, orig: orig, approx: true));
+      } else {
+        m.other.add(OtherPoint(r.date, x.display, x.unit, rangeText(x.lo, x.hi)));
+      }
+    }
+    map[k] = m;
+  });
   final last = reports.length - 1;
   final list = map.values.toList();
   for (final m in list) {

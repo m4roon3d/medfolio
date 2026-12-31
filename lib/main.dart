@@ -9,6 +9,7 @@ import 'screens/overview.dart';
 import 'screens/people.dart';
 import 'screens/reports.dart';
 import 'screens/settings.dart';
+import 'lock.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -31,7 +32,7 @@ class MedfolioApp extends StatelessWidget {
           theme: buildTheme(Brightness.light),
           darkTheme: buildTheme(Brightness.dark),
           themeMode: store.themeMode,
-          home: const Shell(),
+          home: const LockGate(child: Shell()),
         ),
       );
 }

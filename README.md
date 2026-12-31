@@ -12,6 +12,13 @@ Keep blood tests, scans, ECGs and other medical reports in one place. See which 
 - Per-marker trend chart with the normal range shaded, plus **Why & fixes** explanations.
 - **AI provider switch**: Gemini (free tier) or Claude (paid per use), with your own API key.
 - **Private by design**: reports and keys stay on the device. Export/import a backup file to move data between phone and web.
+- **Units that line up**: results in mg/dL and mmol/L (and other common pairs) join one trend; unknown units are placed by their own lab range or kept apart.
+- **Fix misread values**: correct a value, unit or range before saving or on any saved report.
+- **Multi-page reports**: add several photos or files and read them as one record.
+- **Tests due**: when each test group is due again, from common recheck gaps and advice printed on your reports.
+- **Doctor visit summary**: one PDF with results outside range, trends, recent scans, tests due and questions to ask, to print, save or share.
+- **Protected backups**: optional passphrase (PBKDF2 + AES-256-GCM); backups include AI chats.
+- **App lock** (Android): fingerprint, face or phone PIN to open the app.
 - Light and dark themes.
 
 medfolio is for understanding results, not for diagnosis. Always confirm with a doctor.

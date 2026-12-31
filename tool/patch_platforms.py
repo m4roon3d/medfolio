@@ -63,3 +63,14 @@ for name in ("build.gradle.kts", "build.gradle"):
     g.write_text(s)
     print(f"Patched {name} for release signing")
     break
+
+# ---- android: app lock (local_auth) needs a FragmentActivity ----
+for act in (root / "android/app/src/main").rglob("MainActivity.*"):
+    t = act.read_text()
+    if "FlutterFragmentActivity" in t:
+        continue
+    t = t.replace("io.flutter.embedding.android.FlutterActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
+    t = re.sub(r"\bFlutterActivity\(\)", "FlutterFragmentActivity()", t)  # Kotlin
+    t = re.sub(r"extends FlutterActivity\b", "extends FlutterFragmentActivity", t)  # Java
+    act.write_text(t)
+    print(f"Patched {act.name} to FlutterFragmentActivity for app lock")

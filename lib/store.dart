@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai.dart';
+import 'due.dart';
 import 'models.dart';
 
 class Store extends ChangeNotifier {
@@ -31,6 +32,9 @@ class Store extends ChangeNotifier {
   String geminiModel = kDefaultGeminiModel;
   String claudeModel = kDefaultClaudeModel;
   ThemeMode themeMode = ThemeMode.system;
+
+  /// Ask for fingerprint/PIN when the Android app opens.
+  bool lockOn = false;
 
   AiConfig get aiConfig => AiConfig(
         provider: provider,
@@ -61,6 +65,8 @@ class Store extends ChangeNotifier {
   List<Marker> get current => markers.where((m) => m.cur != null).toList();
   List<Marker> get flagged =>
       current.where((m) => m.st.isOut).toList()..sort((a, b) => b.outBy.compareTo(a.outBy));
+  /// Tests due again for the active person, soonest first.
+  List<DueTest> get due => dueTests(reports, markers);
   int recordCount(String personId) => allReports.where((r) => r.personId == personId).length;
 
   Future<void> load() async {
@@ -102,6 +108,7 @@ class Store extends ChangeNotifier {
       claudeModel = (s['claudeModel']?.toString() ?? '').isEmpty ? kDefaultClaudeModel : s['claudeModel'].toString();
       themeMode = ThemeMode.values.firstWhere((t) => t.name == s['theme'], orElse: () => ThemeMode.system);
       activeId = s['active']?.toString() ?? 'me';
+      lockOn = s['lock'] == true;
     } catch (_) {}
     _ensurePeople();
     _sort();
@@ -152,6 +159,7 @@ class Store extends ChangeNotifier {
           'claudeModel': claudeModel,
           'theme': themeMode.name,
           'active': activeId,
+          'lock': lockOn,
         }));
     notifyListeners();
   }
@@ -328,7 +336,8 @@ class Store extends ChangeNotifier {
     b.writeln('Markers (unit; lab reference range): values by date → status in latest report');
     for (final m in mks) {
       b.write('${m.name} [${m.cat}] (${m.unit}; ref ${m.range}): ');
-      b.write(m.pts.map((p) => '${p.date}=${p.display}').join(', '));
+      b.write(m.pts.map((p) => '${p.date}=${p.display}${p.orig.isNotEmpty ? ' (reported as ${p.orig})' : ''}').join(', '));
+      b.write(m.other.map((o) => '; ${o.date}=${o.display} ${o.unit} (ref ${o.range}, other unit)').join());
       b.writeln(m.cur != null ? ' → ${m.st.label}' : ' (not in latest)');
     }
     final sc = recs.where((r) => !r.isLab).toList();
@@ -350,11 +359,12 @@ class Store extends ChangeNotifier {
   // ---------- backup ----------
   String exportJson() => const JsonEncoder.withIndent(' ').convert({
         'app': 'medfolio',
-        'version': 2,
+        'version': 3,
         'exported': DateTime.now().toIso8601String(),
         'people': people.map((p) => p.toJson()).toList(),
         'reports': allReports.map((r) => r.toJson()).toList(),
         'insights': insights,
+        'chats': _chats.map((k, v) => MapEntry(k, v.map((c) => c.toJson()).toList())),
       });
 
   /// Merges a backup into this device. Returns the number of records added.
@@ -395,11 +405,19 @@ class Store extends ChangeNotifier {
         if (v is Map) insights.putIfAbsent(k.toString(), () => Map<String, dynamic>.from(v));
       });
     }
+    if (d['chats'] is Map) {
+      (d['chats'] as Map).forEach((k, v) {
+        final id = k.toString();
+        if (v is! List || (_chats[id]?.isNotEmpty ?? false)) return;
+        _chats[id] = v.whereType<Map>().map((e) => ChatMsg.fromJson(Map<String, dynamic>.from(e))).toList();
+      });
+    }
     _ensurePeople();
     _sort();
     await _saveReports();
     await _savePeople();
     await _saveInsights();
+    await _saveChat();
     notifyListeners();
     return n;
   }

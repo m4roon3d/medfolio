@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../due.dart';
 import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'marker_detail.dart';
 import 'scan_detail.dart';
+import 'summary_sheet.dart';
 
 class OverviewScreen extends StatelessWidget {
   const OverviewScreen({super.key});
@@ -17,6 +19,7 @@ class OverviewScreen extends StatelessWidget {
           padding: EdgeInsets.zero,
           children: [
             const _Hero(),
+            if (store.due.isNotEmpty) const _Due(),
             if (store.latest != null) const _Changes(),
             if (store.scans.isNotEmpty) const _Scans(),
             const _Disclaimer(),
@@ -93,6 +96,13 @@ class _Hero extends StatelessWidget {
           onPressed: () => l == null ? Shell.openSettings(context) : Shell.openAdd(context),
           child: Text(l == null ? 'Import a backup' : 'Add a report'),
         ),
+        if (store.reports.isNotEmpty)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: ink, side: BorderSide(color: ink, width: 2)),
+            onPressed: () => openSummary(context),
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('Doctor visit summary'),
+          ),
       ]),
     ]);
 
@@ -301,6 +311,90 @@ class _Changes extends StatelessWidget {
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, Divider(color: b.line, height: 2, thickness: 2), z]);
             }),
           ),
+      ]),
+    );
+  }
+}
+
+class _Due extends StatefulWidget {
+  const _Due();
+  @override
+  State<_Due> createState() => _DueState();
+}
+
+class _DueState extends State<_Due> {
+  bool all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.bw;
+    final today = DateTime.now();
+    final list = store.due;
+    final dated = list.where((d) => d.due.isNotEmpty).toList();
+    final undated = list.where((d) => d.due.isEmpty).toList();
+    final soon = dated.where((d) => d.daysLeft(today) <= 60).toList();
+    final shown = all ? dated : (soon.isNotEmpty ? soon : dated.take(2).toList());
+    final nOver = dated.where((d) => d.overdue(today)).length;
+
+    String when(DueTest d) {
+      final n = d.daysLeft(today);
+      if (n < 0) return 'Due ${fmtDate(d.due)} · ${-n} day${n == -1 ? '' : 's'} ago';
+      if (n == 0) return 'Due today';
+      if (n <= 60) return 'Due ${fmtDate(d.due)} · in $n day${n == 1 ? '' : 's'}';
+      return 'Due ${fmtDate(d.due)}';
+    }
+
+    Widget row(DueTest d) {
+      final over = d.overdue(today);
+      return Container(
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: b.soft))),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(over ? Icons.event_busy : Icons.event_outlined, color: over ? b.bad : b.mute, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(d.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              if (d.due.isNotEmpty)
+                Text(when(d), style: TextStyle(color: over ? b.bad : null, fontWeight: FontWeight.w600, fontSize: 14)),
+              Text(d.why, style: TextStyle(color: b.mute, fontSize: 13)),
+            ]),
+          ),
+        ]),
+      );
+    }
+
+    return Wrap1240(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SectionHead(
+          'Tests due',
+          sub: nOver > 0
+              ? '$nOver overdue. Based on when each group was last tested and advice in your reports; your doctor may suggest other timing.'
+              : 'Based on when each group was last tested and advice in your reports; your doctor may suggest other timing.',
+          action: dated.length > shown.length || all
+              ? OutlinedButton(
+                  onPressed: () => setState(() => all = !all), child: Text(all ? 'Show fewer' : 'Show all ${dated.length}'))
+              : null,
+        ),
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: b.line, width: 2), borderRadius: BorderRadius.circular(16)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final d in shown) row(d),
+            if (undated.isNotEmpty && (all || shown.isEmpty)) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text('Your reports also mention', style: context.tt.titleSmall),
+              ),
+              for (final d in undated) row(d),
+            ] else if (undated.isNotEmpty)
+              TextButton(
+                onPressed: () => setState(() => all = true),
+                child: Text('${undated.length} more from your reports\' advice'),
+              ),
+          ]),
+        ),
       ]),
     );
   }

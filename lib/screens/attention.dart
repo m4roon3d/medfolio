@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'marker_detail.dart';
 import 'scan_detail.dart';
+import 'summary_sheet.dart';
 
 class AttentionScreen extends StatelessWidget {
   const AttentionScreen({super.key});
@@ -25,6 +26,12 @@ class AttentionScreen extends StatelessWidget {
                           ? 'Everything is in range'
                           : '${flag.length} markers need attention',
                   sub: 'Markers outside the lab\'s reference range in your latest report, worst first.',
+                  action: store.reports.isEmpty
+                      ? null
+                      : OutlinedButton.icon(
+                          onPressed: () => openSummary(context),
+                          icon: const Icon(Icons.description_outlined, size: 18),
+                          label: const Text('Doctor visit summary')),
                 ),
                 if (store.labs.isEmpty)
                   EmptyState(

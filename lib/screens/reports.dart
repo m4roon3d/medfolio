@@ -5,6 +5,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'record_edit.dart';
+import 'result_edit.dart';
 import 'scan_detail.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -64,6 +65,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           OutlinedButton(onPressed: () => Nav.go(2), child: const Text('View markers')),
           IconButton(tooltip: 'Edit record', onPressed: () => editRecord(context, r), icon: const Icon(Icons.edit_outlined)),
+          IconButton(
+              tooltip: 'Fix results',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultsEditor(r))),
+              icon: const Icon(Icons.rule)),
           IconButton(
               tooltip: 'Delete record', onPressed: () => _delete(context, r), icon: Icon(Icons.delete_outline, color: b.bad)),
         ]),

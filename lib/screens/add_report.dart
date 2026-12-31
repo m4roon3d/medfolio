@@ -8,6 +8,7 @@ import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'result_edit.dart';
 import 'people.dart';
 
 class AddReportScreen extends StatefulWidget {
@@ -49,24 +50,54 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return 'image/jpeg';
   }
 
+  /// Pages or files waiting to be read together as one record.
+  final List<AiFile> pages = [];
+  static const _maxBytes = 18 * 1024 * 1024;
+  int get _staged => pages.fold(0, (n, f) => n + f.bytes.length);
+
+  bool _add(AiFile f) {
+    if (_staged + f.bytes.length > _maxBytes) {
+      setState(() => error = 'That would go over 18 MB in total. Read these pages first, or use smaller photos.');
+      return false;
+    }
+    pages.add(f);
+    return true;
+  }
+
   Future<void> pickFile() async {
-    final f = await FilePicker.pickFile(
+    final fs = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
     );
-    if (f == null) return;
-    final bytes = await f.readAsBytes();
-    if (bytes.length > 18 * 1024 * 1024) {
-      setState(() => error = 'That file is over 18 MB. Try a smaller PDF or a photo of each page.');
+    if (fs.isEmpty) return;
+    setState(() => error = null);
+    // A single PDF on its own is read straight away, as before.
+    if (fs.length == 1 && pages.isEmpty && fs.first.name.toLowerCase().endsWith('.pdf')) {
+      final bytes = await fs.first.readAsBytes();
+      if (bytes.length > _maxBytes) {
+        setState(() => error = 'That file is over 18 MB. Try a smaller PDF or a photo of each page.');
+        return;
+      }
+      await extract(files: [AiFile(bytes, _mime(fs.first.name))]);
       return;
     }
-    await extract(files: [AiFile(bytes, _mime(f.name))]);
+    for (final f in fs) {
+      if (!_add(AiFile(await f.readAsBytes(), _mime(f.name)))) break;
+    }
+    setState(() {});
   }
 
   Future<void> takePhoto() async {
     final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2400, imageQuality: 85);
     if (x == null) return;
-    await extract(files: [AiFile(await x.readAsBytes(), 'image/jpeg')]);
+    setState(() => error = null);
+    _add(AiFile(await x.readAsBytes(), 'image/jpeg'));
+    setState(() {});
+  }
+
+  Future<void> readPages() async {
+    if (pages.isEmpty) return;
+    await extract(files: List.of(pages));
   }
 
   Future<void> extract({List<AiFile> files = const [], String text = ''}) async {
@@ -99,7 +130,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
         'risk-category tables use the normal/desirable cut-off). Skip qualitative tests with no numeric value. '
         'Scans can also have numeric results for measurements with reference ranges (e.g. ejection fraction, heart rate, bone density T-score).'
         '${names.isNotEmpty ? '\nWhen a lab test matches one already tracked, use exactly this existing name: ${names.join(' | ')}.' : ''}'
-        '${text.isNotEmpty ? '\n\nDocument text:\n$text' : '\n\nThe document is attached.'}';
+        '${text.isNotEmpty ? '\n\nDocument text:\n$text' : files.length > 1 ? '\n\nThe ${files.length} attached files are pages of the same report, in order. Read them together as one record.' : '\n\nThe document is attached.'}';
     try {
       final r = await store.ai.json(prompt, files: files, maxTokens: 16000);
       final res = ((r['results'] as List?) ?? [])
@@ -142,6 +173,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
         lab.text = r['lab']?.toString() ?? '';
         patient = r['patient']?.toString() ?? '';
         status = null;
+        pages.clear();
       });
     } catch (e) {
       setState(() {
@@ -252,15 +284,74 @@ class _AddReportScreenState extends State<AddReportScreen> {
         child: Column(children: [
           Icon(Icons.upload_file, size: 40, color: b.bad),
           const SizedBox(height: 8),
-          Text('Choose a PDF or photo', style: context.tt.titleLarge, textAlign: TextAlign.center),
+          Text('Choose PDFs or photos', style: context.tt.titleLarge, textAlign: TextAlign.center),
           const SizedBox(height: 4),
-          Text('Blood tests, scans, ECGs, discharge summaries — PDFs, photos and screenshots all work', style: TextStyle(color: b.mute), textAlign: TextAlign.center),
+          Text('Blood tests, scans, ECGs, discharge summaries. Pick several photos to read a multi-page report as one record.', style: TextStyle(color: b.mute), textAlign: TextAlign.center),
         ]),
       ),
       const SizedBox(height: 12),
       if (!kIsWeb)
         OutlinedButton.icon(
-            onPressed: busy ? null : takePhoto, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Take a photo of the report')),
+            onPressed: busy ? null : takePhoto,
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: Text(pages.isEmpty ? 'Take a photo of the report' : 'Take a photo of the next page')),
+      if (pages.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        BCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${pages.length} page${pages.length == 1 ? '' : 's'} ready to read as one record',
+                style: context.tt.titleMedium),
+            const SizedBox(height: 4),
+            Text('Add every page of the report, in order, then read them together.',
+                style: TextStyle(color: b.mute, fontSize: 13)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 10, runSpacing: 10, children: [
+              for (var i = 0; i < pages.length; i++)
+                Stack(clipBehavior: Clip.none, children: [
+                  Container(
+                    width: 72,
+                    height: 96,
+                    decoration: BoxDecoration(
+                        border: Border.all(color: b.line, width: 2), borderRadius: BorderRadius.circular(10)),
+                    clipBehavior: Clip.antiAlias,
+                    child: pages[i].mime.startsWith('image/')
+                        ? Image.memory(pages[i].bytes, fit: BoxFit.cover, semanticLabel: 'Page ${i + 1}')
+                        : Center(child: Icon(Icons.picture_as_pdf_outlined, color: b.bad, semanticLabel: 'PDF ${i + 1}')),
+                  ),
+                  Positioned(
+                    left: 4,
+                    bottom: 4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(color: context.cs.surface, borderRadius: BorderRadius.circular(6)),
+                      child: Text('${i + 1}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                    ),
+                  ),
+                  Positioned(
+                    right: -10,
+                    top: -10,
+                    child: IconButton(
+                      tooltip: 'Remove page ${i + 1}',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: busy ? null : () => setState(() => pages.removeAt(i)),
+                      icon: Icon(Icons.cancel, color: b.bad),
+                    ),
+                  ),
+                ]),
+            ]),
+            const SizedBox(height: 14),
+            Wrap(spacing: 10, runSpacing: 10, children: [
+              FilledButton.icon(
+                onPressed: busy ? null : readPages,
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: Text('Read ${pages.length} page${pages.length == 1 ? '' : 's'}'),
+              ),
+              OutlinedButton.icon(onPressed: busy ? null : pickFile, icon: const Icon(Icons.add), label: const Text('Add files')),
+              TextButton(onPressed: busy ? null : () => setState(pages.clear), child: const Text('Clear')),
+            ]),
+          ]),
+        ),
+      ],
       const SizedBox(height: 20),
       Text('Or paste the report text', style: context.tt.titleMedium),
       const SizedBox(height: 8),
@@ -284,13 +375,20 @@ class _AddReportScreenState extends State<AddReportScreen> {
     ];
   }
 
+  Future<void> _editAt(int? i) async {
+    final res = results!;
+    final r = await editResultDialog(context, result: i == null ? null : res[i]);
+    if (r == null || !mounted) return;
+    setState(() => i == null ? res.add(r) : res[i] = r);
+  }
+
   List<Widget> _review(BuildContext context) {
     final b = context.bw;
     final res = results!;
     return [
       Text('${res.length} results found', style: context.tt.headlineSmall),
       const SizedBox(height: 4),
-      Text('Check who it is for and the date, then save. Remove anything that looks wrong.', style: TextStyle(color: b.mute)),
+      Text('Check who it is for and the date, then save. Tap a result to fix a misread value, unit or range.', style: TextStyle(color: b.mute)),
       const SizedBox(height: 16),
       _whoAndWhat(context),
       const SizedBox(height: 16),
@@ -312,28 +410,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
         clipBehavior: Clip.antiAlias,
         child: Column(children: [
           for (var i = 0; i < res.length; i++)
-            Container(
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: b.soft))),
-              padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(res[i].name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text('${res[i].cat} · range ${rangeText(res[i].lo, res[i].hi)}',
-                        style: TextStyle(color: b.mute, fontSize: 12)),
-                  ]),
-                ),
-                Text('${res[i].display} ${res[i].unit}',
-                    style: TextStyle(fontWeight: FontWeight.w800, color: res[i].status.isOut ? b.bad : null)),
-                IconButton(
-                  tooltip: 'Remove ${res[i].name}',
-                  onPressed: () => setState(() => res.removeAt(i)),
-                  icon: Icon(Icons.close, color: b.bad),
-                ),
-              ]),
-            ),
+            ResultRow(res[i], onEdit: () => _editAt(i), onRemove: () => setState(() => res.removeAt(i))),
         ]),
       ),
+      const SizedBox(height: 10),
+      TextButton.icon(onPressed: () => _editAt(null), icon: const Icon(Icons.add), label: const Text('Add a missing result')),
       const SizedBox(height: 16),
       if (error != null) ...[ErrorText(error!), const SizedBox(height: 10)],
       Wrap(spacing: 10, runSpacing: 10, children: [
