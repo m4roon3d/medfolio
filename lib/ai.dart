@@ -77,15 +77,45 @@ class AiClient {
     if (!cfg.ready) {
       throw AiException('Add your ${cfg.label} API key in Settings to use AI features.');
     }
-    try {
-      return cfg.provider == Provider.gemini
-          ? await _gemini(msgs, files, wantJson)
-          : await _claude(msgs, files, maxTokens);
-    } on AiException {
-      rethrow;
-    } catch (e) {
-      throw AiException('Could not reach ${cfg.label}: $e');
+    // Phones drop connections when the network switches or the app is briefly in the background,
+    // so a dropped connection is retried twice before giving up.
+    for (var attempt = 0;; attempt++) {
+      try {
+        return cfg.provider == Provider.gemini
+            ? await _gemini(msgs, files, wantJson)
+            : await _claude(msgs, files, maxTokens);
+      } on AiException {
+        rethrow;
+      } catch (e) {
+        final dropped = isDroppedConnection(e);
+        if (dropped && attempt < 2) {
+          await Future.delayed(Duration(seconds: 2 + attempt * 3));
+          continue;
+        }
+        if (dropped) {
+          throw AiException('The connection to ${cfg.label} dropped while it was reading. '
+              'Keep medfolio open on screen, check your internet, then tap Try again.');
+        }
+        throw AiException('Could not reach ${cfg.label}: $e');
+      }
     }
+  }
+
+  /// True for network errors worth retrying: aborted, reset or closed connections and lookups that failed.
+  static bool isDroppedConnection(Object e) {
+    final t = e.toString().toLowerCase();
+    return const [
+      'connection abort',
+      'connection reset',
+      'connection closed',
+      'connection terminated',
+      'broken pipe',
+      'failed host lookup',
+      'network is unreachable',
+      'socketexception',
+      'handshakeexception',
+      'xmlhttprequest error',
+    ].any(t.contains);
   }
 
   Future<String> _gemini(List<ChatMsg> msgs, List<AiFile> files, bool wantJson) async {

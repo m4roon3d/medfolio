@@ -100,12 +100,19 @@ class _AddReportScreenState extends State<AddReportScreen> {
     await extract(files: List.of(pages));
   }
 
+  /// The last thing sent to be read, so a failed read can be tried again.
+  List<AiFile> _lastFiles = const [];
+  String _lastText = '';
+  bool get _canRetry => _lastFiles.isNotEmpty || _lastText.isNotEmpty;
+
   Future<void> extract({List<AiFile> files = const [], String text = ''}) async {
+    _lastFiles = files;
+    _lastText = text;
     setState(() {
       error = null;
       results = null;
       parsed = false;
-      status = '${store.aiConfig.label} is reading every test, value and range… long reports can take a minute.';
+      status = '${store.aiConfig.label} is reading every test, value and range… long reports can take a minute. Keep medfolio open meanwhile.';
     });
     final names = store.markers.map((m) => m.name).toSet().toList();
     final prompt = 'Read this medical document. It may be a lab test report, a scan or imaging report (ultrasound, X-ray, CT, MRI, '
@@ -369,6 +376,14 @@ class _AddReportScreenState extends State<AddReportScreen> {
       const SizedBox(height: 20),
       if (status != null) Spinner(status!),
       if (error != null) ErrorText(error!),
+      if (error != null && status == null && _canRetry && pages.isEmpty) ...[
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: () => extract(files: _lastFiles, text: _lastText),
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Try again'),
+        ),
+      ],
       const SizedBox(height: 12),
       Text('Your file goes straight from this device to ${store.aiConfig.label} using your own API key. Nothing is stored on any other server.',
           style: TextStyle(color: b.mute, fontSize: 13)),
