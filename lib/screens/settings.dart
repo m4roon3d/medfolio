@@ -64,71 +64,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Asks for a passphrase. With [confirm], asks twice and offers an unprotected export.
   /// Returns the passphrase, '' for no passphrase, or null when cancelled.
-  Future<String?> _askPassphrase({required bool confirm}) async {
-    final a = TextEditingController(), b2 = TextEditingController();
-    var hide = true;
-    String? err;
-    return showDialog<String>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
-          title: Text(confirm ? 'Protect the backup' : 'Enter the backup passphrase'),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                confirm
-                    ? 'The file holds your health records. A passphrase keeps them unreadable if the file is shared or lost. '
-                        'medfolio can\'t recover a forgotten passphrase.'
-                    : 'This backup is protected. Enter the passphrase used when it was saved.',
-                style: TextStyle(color: context.bw.mute),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: a,
-                obscureText: hide,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: 'Passphrase',
-                  suffixIcon: IconButton(
-                    tooltip: hide ? 'Show passphrase' : 'Hide passphrase',
-                    onPressed: () => set(() => hide = !hide),
-                    icon: Icon(hide ? Icons.visibility : Icons.visibility_off),
-                  ),
-                ),
-              ),
-              if (confirm) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: b2,
-                  obscureText: hide,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: const InputDecoration(labelText: 'Repeat passphrase'),
-                ),
-              ],
-              if (err != null) ...[const SizedBox(height: 10), ErrorText(err!)],
-            ]),
-          ),
-          actions: [
-            if (confirm) TextButton(onPressed: () => Navigator.pop(c, ''), child: const Text('Save without one')),
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                if (confirm && a.text.length < 8) return set(() => err = 'Use at least 8 characters.');
-                if (confirm && a.text != b2.text) return set(() => err = 'The two passphrases don\'t match.');
-                if (a.text.isEmpty) return;
-                Navigator.pop(c, a.text);
-              },
-              child: Text(confirm ? 'Protect and save' : 'Open'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Future<String?> _askPassphrase({required bool confirm}) =>
+      showDialog<String>(context: context, builder: (_) => PassphraseDialog(confirm: confirm));
 
   Future<void> exportBackup() async {
     final pass = await _askPassphrase(confirm: true);
@@ -371,6 +308,90 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// Passphrase entry for protected backups. Keeps its own controllers and focus so each box
+/// can be tapped and typed into, and Next on the keyboard moves to the repeat box.
+class PassphraseDialog extends StatefulWidget {
+  final bool confirm;
+  const PassphraseDialog({super.key, required this.confirm});
+  @override
+  State<PassphraseDialog> createState() => _PassphraseDialogState();
+}
+
+class _PassphraseDialogState extends State<PassphraseDialog> {
+  final a = TextEditingController(), b = TextEditingController();
+  final fa = FocusNode(), fb = FocusNode();
+  bool hide = true;
+  String? err;
+
+  @override
+  void dispose() {
+    a.dispose();
+    b.dispose();
+    fa.dispose();
+    fb.dispose();
+    super.dispose();
+  }
+
+  void submit() {
+    if (widget.confirm && a.text.length < 8) return setState(() => err = 'Use at least 8 characters.');
+    if (widget.confirm && a.text != b.text) return setState(() => err = 'The two passphrases don\'t match.');
+    if (a.text.isEmpty) return;
+    Navigator.pop(context, a.text);
+  }
+
+  Widget field(TextEditingController c, FocusNode f, String label, {required bool last}) => TextField(
+        controller: c,
+        focusNode: f,
+        obscureText: hide,
+        autocorrect: false,
+        enableSuggestions: false,
+        keyboardType: TextInputType.visiblePassword,
+        textInputAction: last ? TextInputAction.done : TextInputAction.next,
+        onTap: () => f.requestFocus(),
+        onSubmitted: (_) => last ? submit() : fb.requestFocus(),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: c == a
+              ? IconButton(
+                  tooltip: hide ? 'Show passphrase' : 'Hide passphrase',
+                  onPressed: () => setState(() => hide = !hide),
+                  icon: Icon(hide ? Icons.visibility : Icons.visibility_off),
+                )
+              : null,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final confirm = widget.confirm;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(confirm ? 'Protect the backup' : 'Enter the backup passphrase'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            confirm
+                ? 'The file holds your health records. A passphrase keeps them unreadable if the file is shared or lost. '
+                    'medfolio can\'t recover a forgotten passphrase.'
+                : 'This backup is protected. Enter the passphrase used when it was saved.',
+            style: TextStyle(color: context.bw.mute),
+          ),
+          const SizedBox(height: 14),
+          field(a, fa, 'Passphrase', last: !confirm),
+          if (confirm) ...[const SizedBox(height: 10), field(b, fb, 'Repeat passphrase', last: true)],
+          if (err != null) ...[const SizedBox(height: 10), ErrorText(err!)],
+        ]),
+      ),
+      actions: [
+        if (confirm) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('Save without one')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: submit, child: Text(confirm ? 'Protect and save' : 'Open')),
+      ],
     );
   }
 }
